@@ -1,0 +1,140 @@
+name: release-frontend
+
+on:
+  push:
+    branches: [dockerized-nestjs-reactjs]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/release-frontend.yml"
+  workflow_dispatch: {}
+
+concurrency:
+  group: dockerized-nestjs-reactjs-frontend
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  id-token: write
+  issues: write
+  pull-requests: write
+
+env:
+  AWS_REGION: eu-central-1
+  ECR_REPO_NAME: dockerized-nestjs-reactjs-frontend
+  APP_TAG_NAME: dockerized-nestjs-reactjs-frontend-app
+  BACKEND_EIP_TAG: dockerized-nestjs-reactjs-backend-eip
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    outputs:
+      released:  ${{ steps.release.outputs.new_release_published }}
+      version:   ${{ steps.release.outputs.new_release_version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: true }
+
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+
+      - name: Install deps
+        working-directory: frontend
+        run: npm install --include=optional --no-audit --no-fund
+
+      - name: Install semantic-release
+        run: |
+          npm install --no-save --no-audit --no-fund \
+            semantic-release@24 \
+            @semantic-release/commit-analyzer \
+            @semantic-release/release-notes-generator \
+            @semantic-release/npm \
+            @semantic-release/git \
+            @semantic-release/exec \
+            conventional-changelog-conventionalcommits
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - name: Read backend EIP from AWS
+        id: eip
+        run: |
+          BACKEND_IP="$(aws ec2 describe-addresses \
+            --filters "Name=tag:Name,Values=${BACKEND_EIP_TAG}" \
+            --query 'Addresses[0].PublicIp' --output text)"
+          if [[ "${BACKEND_IP}" == "None" || -z "${BACKEND_IP}" ]]; then
+            echo "Backend EIP not found. Run terraform apply first." >&2
+            exit 1
+          fi
+          echo "backend_url=http://${BACKEND_IP}" >> "$GITHUB_OUTPUT"
+
+      - name: Semantic release
+        id: release
+        working-directory: frontend
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx --no-install semantic-release --extends "./.releaserc.json"
+          if [[ -n "${NEXT_VERSION:-}" ]]; then
+            echo "new_release_published=true"  >> "$GITHUB_OUTPUT"
+            echo "new_release_version=${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
+          else
+            echo "new_release_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push image
+        if: steps.release.outputs.new_release_published == 'true'
+        working-directory: frontend
+        env:
+          ECR_REPO_URL: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO_NAME }}
+          VERSION: ${{ steps.release.outputs.new_release_version }}
+          VITE_API_URL: ${{ steps.eip.outputs.backend_url }}
+        run: |
+          docker build --platform linux/amd64 \
+            --build-arg VITE_API_URL="${VITE_API_URL}" \
+            -t "${ECR_REPO_URL}:${VERSION}" \
+            -t "${ECR_REPO_URL}:latest" .
+          docker push "${ECR_REPO_URL}:${VERSION}"
+          docker push "${ECR_REPO_URL}:latest"
+
+  deploy:
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Find EC2 by tag
+        id: find
+        run: |
+          INSTANCE_ID="$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=${APP_TAG_NAME}" \
+                      "Name=instance-state-name,Values=running" \
+            --query 'Reservations[0].Instances[0].InstanceId' \
+            --output text)"
+          if [[ "${INSTANCE_ID}" == "None" || -z "${INSTANCE_ID}" ]]; then
+            echo "No running instance tagged Name=${APP_TAG_NAME}" >&2
+            exit 1
+          fi
+          echo "instance_id=${INSTANCE_ID}" >> "$GITHUB_OUTPUT"
+
+      - name: SSM restart frontend service
+        env:
+          INSTANCE_ID: ${{ steps.find.outputs.instance_id }}
+        run: |
+          CMD_ID="$(aws ssm send-command \
+            --instance-ids "${INSTANCE_ID}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters 'commands=["systemctl restart frontend.service","sleep 3","systemctl status frontend.service --no-pager"]' \
+            --query 'Command.CommandId' --output text)"
+          aws ssm wait command-executed --command-id "${CMD_ID}" --instance-id "${INSTANCE_ID}"
+          aws ssm get-command-invocation --command-id "${CMD_ID}" --instance-id "${INSTANCE_ID}" \
+            --query '{Status:Status,Output:StandardOutputContent,Error:StandardErrorContent}'
