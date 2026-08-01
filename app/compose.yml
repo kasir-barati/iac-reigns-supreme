@@ -1,0 +1,11 @@
+services:
+  api:
+    build: .
+    image: dockerized-rest-api-in-python:local
+    ports:
+      - "8000:8000"
+    environment:
+      APP_NAME: dockerized-rest-api-in-python
+      APP_ENV: dev
+      LOG_LEVEL: info
+    # No .env mount — locally you should use `make dev` instead.
