@@ -1,0 +1,12 @@
+export type Employee = {
+  id: number;
+  employee_name: string;
+  employee_salary: number;
+  employee_age: number;
+  profile_image: string;
+};
+
+export type InitialData = {
+  employee: Employee | null;
+  error?: string;
+};
