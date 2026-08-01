@@ -1,0 +1,51 @@
+name: terraform-apply
+
+# Manual only — Terraform provisions SageMaker (expensive) and does not
+# need to run on every code push. See `release.yml` for the per-release
+# build+deploy pipeline.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "apply or destroy"
+        required: true
+        default: "apply"
+        type: choice
+        options: ["apply", "destroy"]
+
+concurrency:
+  group: simple-llm-powered-app-tf
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: eu-central-1
+
+jobs:
+  terraform:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.3"
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Terraform init
+        working-directory: terraform
+        run: terraform init
+
+      - name: Terraform ${{ inputs.action }}
+        working-directory: terraform
+        env:
+          TF_VAR_hf_token: ${{ secrets.HF_TOKEN }}
+        run: terraform ${{ inputs.action }} -auto-approve

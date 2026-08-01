@@ -1,0 +1,15 @@
+services:
+  api:
+    build: .
+    image: simple-llm-powered-app:local
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: dev
+      LOG_LEVEL: info
+      AWS_REGION: eu-central-1
+      SAGEMAKER_ENDPOINT_NAME: ${SAGEMAKER_ENDPOINT_NAME:-please-set-me}
+      SAGEMAKER_MODEL_ID: meta-textgeneration-llama-3-2-1b-instruct
+    # For real SageMaker calls locally, mount your AWS SSO credentials:
+    # volumes:
+    #   - ${HOME}/.aws:/root/.aws:ro
