@@ -1,9 +1,7 @@
 data "aws_caller_identity" "current" {}
 
 # ---------------------------------------------------------------------------
-# S3 bucket that stores the Terraform state files for every feature branch.
-# Each feature branch uses its own key (e.g. "hello-world/terraform.tfstate")
-# so branches can never clobber one another.
+# S3 bucket that stores the Terraform state files.
 # ---------------------------------------------------------------------------
 resource "aws_s3_bucket" "tf_state" {
   bucket        = var.state_bucket_name
@@ -14,7 +12,7 @@ resource "aws_s3_bucket_versioning" "tf_state" {
   bucket = aws_s3_bucket.tf_state.id
 
   versioning_configuration {
-    status = "Enabled"
+    status = "Enabled" # Learn more in the 03-bootstrap.md
   }
 }
 
@@ -23,7 +21,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "tf_state" {
 
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm = "AES256" # Learn more in the 03-bootstrap.md
     }
   }
 }

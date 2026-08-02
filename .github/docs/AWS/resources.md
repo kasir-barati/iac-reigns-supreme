@@ -2,7 +2,7 @@
 
 | Resource name                                                 | Resource type        | Estimated hourly cost (EUR) |
 | ------------------------------------------------------------- | -------------------- | --------------------------- |
-| `iac0reigns0supreme-terraform-state-bucket-kasir-barati`      | S3 bucket            | ≈ €0.00003                  |
+| `iac-reigns-supreme-terraform-state-bucket-kasir-barati`      | S3 bucket            | ≈ €0.00003                  |
 | `github-actions-iac-reigns-supreme`                           | IAM role             | Free                        |
 | GitHub OIDC provider                                          | IAM OIDC provider    | Free                        |
 

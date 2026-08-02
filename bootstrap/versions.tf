@@ -14,7 +14,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Project     = "iac-reigns-supreme"
+      Project     = "iac-reigns-supreme" # change it to your github repo name or your desired project name.
       ManagedBy   = "terraform"
       Stack       = "bootstrap"
       Environment = "shared"
